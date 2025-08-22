@@ -1,0 +1,112 @@
+version: 2.1
+
+executors:
+  node:
+    docker:
+      - image: cimg/node:20.9
+
+jobs:
+  build_test:
+    executor: node
+    steps:
+      - checkout
+
+      # Cache node_modules
+      - restore_cache:
+          keys:
+            - v1-deps-{{ arch }}-{{ checksum "package-lock.json" }}
+            - v1-deps-
+      - run:
+          name: Install deps
+          command: npm ci || npm install
+      - save_cache:
+          key: v1-deps-{{ arch }}-{{ checksum "package-lock.json" }}
+          paths:
+            - ~/.npm
+            - node_modules
+
+      # (Tùy chọn) Lint & Test
+      - run: npm run lint --if-present
+      - run: npm test --if-present -- --ci --reporters=default --watch=false
+
+      # Build ra thư mục build/
+      - run: npm run build
+
+      # Giữ artifact cho job deploy
+      - persist_to_workspace:
+          root: .
+          paths:
+            - build
+
+  deploy_amplify:
+    executor: node
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+
+      - run:
+          name: Install CLI tools
+          command: |
+            sudo apt-get update
+            sudo apt-get install -y jq curl zip awscli
+
+      # Tip: AWS CLI tự đọc AWS_ACCESS_KEY_ID/SECRET từ env; chỉ cần set region.
+      - run:
+          name: Set AWS region
+          command: |
+            echo "export AWS_DEFAULT_REGION=${AWS_REGION}" >> $BASH_ENV
+            source $BASH_ENV
+
+      - run:
+          name: Zip build folder
+          command: |
+            cd build
+            zip -r ../artifact.zip .
+            cd ..
+
+      - run:
+          name: Create deployment, upload ZIP, start deployment
+          command: |
+            # 1) Tạo deployment -> lấy jobId + zipUploadUrl
+            RESP=$(aws amplify create-deployment \
+              --app-id "${AMPLIFY_APP_ID}" \
+              --branch-name "${AMPLIFY_BRANCH}")
+            echo "$RESP"
+            JOB_ID=$(echo "$RESP" | jq -r '.jobId')
+            UPLOAD_URL=$(echo "$RESP" | jq -r '.zipUploadUrl')
+
+            # 2) Upload ZIP lên pre-signed URL
+            curl -sS -X PUT -T artifact.zip "$UPLOAD_URL"
+
+            # 3) Start deployment
+            aws amplify start-deployment \
+              --app-id "${AMPLIFY_APP_ID}" \
+              --branch-name "${AMPLIFY_BRANCH}" \
+              --job-id "$JOB_ID"
+
+            # 4) Poll trạng thái đến khi SUCCEED/FAILED
+            for i in {1..40}; do
+              STATUS=$(aws amplify get-job \
+                --app-id "${AMPLIFY_APP_ID}" \
+                --branch-name "${AMPLIFY_BRANCH}" \
+                --job-id "$JOB_ID" \
+                | jq -r '.job.summary.status')
+              echo "Amplify job status: $STATUS"
+              if [ "$STATUS" = "SUCCEED" ]; then exit 0; fi
+              if [ "$STATUS" = "FAILED" ]; then echo "Deploy FAILED"; exit 1; fi
+              sleep 10
+            done
+            echo "Timeout waiting for Amplify deploy"; exit 1
+
+workflows:
+  ci_cd:
+    jobs:
+      - build_test
+      - deploy_amplify:
+          requires:
+            - build_test
+          filters:
+            branches:
+              only:
+                - main

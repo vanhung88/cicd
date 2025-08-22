@@ -1,0 +1,15 @@
+{
+  "dev": {
+    "awscloudformation": {
+      "AuthRoleName": "amplify-reactdeb-dev-b29ce-authRole",
+      "UnauthRoleArn": "arn:aws:iam::186460213968:role/amplify-reactdeb-dev-b29ce-unauthRole",
+      "AuthRoleArn": "arn:aws:iam::186460213968:role/amplify-reactdeb-dev-b29ce-authRole",
+      "Region": "ap-northeast-1",
+      "DeploymentBucketName": "amplify-reactdeb-dev-b29ce-deployment",
+      "UnauthRoleName": "amplify-reactdeb-dev-b29ce-unauthRole",
+      "StackName": "amplify-reactdeb-dev-b29ce",
+      "StackId": "arn:aws:cloudformation:ap-northeast-1:186460213968:stack/amplify-reactdeb-dev-b29ce/6e089af0-7dac-11f0-aacd-0e0431694d6f",
+      "AmplifyAppId": "d2ks52os5y8mko"
+    }
+  }
+}
