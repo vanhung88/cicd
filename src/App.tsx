@@ -61,6 +61,7 @@ const throttle = (func, delay) => {
           comments.map((comment) => (
             <div key={comment}>
               {comment.name}
+              hung
             </div>
           ))
         }
